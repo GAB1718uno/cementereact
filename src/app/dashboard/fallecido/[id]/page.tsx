@@ -1,3 +1,4 @@
+"use client"
 import Image from "next/image";
 import { format } from "date-fns";
 import { FaCross } from "react-icons/fa";
@@ -16,7 +17,7 @@ interface Props {
   };
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+/* export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const fallecido = await obtenerFallecidoPorId(params.id);
 
   try {
@@ -30,7 +31,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       description: "No se encuentra fallecido con las especificaciones dadas",
     };
   }
-}
+} */
 
 const obtenerFallecidoPorId = async (id: string): Promise<SimpleFallecido> => {
   try {
