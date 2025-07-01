@@ -118,7 +118,7 @@ export default function CemeteryMapPage() {
         //mapLib={mapboxgl}
         onMove={(evt) => setViewState(evt.viewState)}
         onClick={handleMapClick}
-        mapStyle="mapbox://styles/mapbox/light-v11"
+        mapStyle="mapbox://styles/mapbox/streets-v12"
         //mapStyle="https://demotiles.maplibre.org/style.json"
 
         //mapboxAccessToken="pk.eyJ1IjoiZ2lsc29uYmJzIiwiYSI6ImNtYzZqbzZiZDBweTYyanFzN2poYjhsdXoifQ._NdTz5queZYMzA-YTLexeA"
