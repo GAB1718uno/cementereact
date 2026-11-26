@@ -9,8 +9,8 @@ import {useRouter} from "next/navigation"
 import AuthService from "@/app/services/authService";
 
 export default function LoginPage() {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState('correosbasura2009@hotmail.com');
+  const [password, setPassword] = useState('#617sonBBA#');
   const router = useRouter();
 
   async function handleSubmit(e: React.FormEvent) {

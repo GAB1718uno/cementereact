@@ -176,12 +176,13 @@ export default function SepulturaDetallePage() {
             Volver
           </button>
 
-          <GuardarSepultura 
+            // Implementacion del componente GuardarSepultura si necesario
+          {/* <GuardarSepultura 
             onCoordinatesObtained={(coords: { lat: number; lng: number }) => {
               // Implementa esta función según tus necesidades
               console.log('Coordenadas obtenidas:', coords)
             }} 
-          />
+          /> */}
 
           <Link
             href={`/sepulturas/editar/${sepultura.id}`}

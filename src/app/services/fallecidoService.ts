@@ -1,6 +1,6 @@
 import { SimpleFallecido } from "@/components/interfaces/simpleFallecido";
-// src/services/fallecidos.ts
 import { fetchWithAuth } from './apiService';
+import { notFound } from "next/navigation";
 
 export const agregarFallecido = async (formData: FormData) => {
   try {
@@ -79,4 +79,40 @@ export const obtenerFallecidos = async (
     return [];
   }
 };
-  
+
+export const obtenerFallecidoPorId = async (id: string): Promise<SimpleFallecido> => {
+  try {
+    const fallecidoIndividual = await fetch(
+      `${process.env.NEXT_PUBLIC_API_URL}/muertos/${id}`,
+      {
+        cache: "no-store",
+      }
+    ).then((response) => response.json());
+
+    console.log(fallecidoIndividual);
+    return fallecidoIndividual;
+  } catch (error) {
+    return notFound();
+  }
+};
+
+export const obtenerFallecidosRelacionados = async (
+  id: string | number,
+  sepult: string | undefined,
+  sepulturaId: number | string | null | undefined
+): Promise<SimpleFallecido[]> => {
+  try {
+    const fallecidosRelacionados = await fetch(
+      `${process.env.NEXT_PUBLIC_API_URL}/muertos/${id}/${sepult}/${sepulturaId}`,
+      {
+        cache: "no-store",
+      }
+    ).then((response) => response.json());
+
+    console.log(fallecidosRelacionados);
+    return fallecidosRelacionados;
+  } catch (error) {
+    console.error("Error al obtener fallecidos relacionados:", error);
+    return [];
+  }
+};

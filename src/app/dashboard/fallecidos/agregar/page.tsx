@@ -163,6 +163,7 @@ const AgregarFallecido: React.FC = () => {
             type="file"
             {...register('file')}
             accept="image/*"
+            capture="environment"
             className="block w-full text-sm text-gray-500
               file:mr-4 file:py-2 file:px-4
               file:rounded-md file:border-0

@@ -1,314 +1,347 @@
-"use client"
+'use client';
 
-import React, { useEffect, useRef, useState } from "react";
-import maplibregl from "maplibre-gl";
-import { FallecidoGrid, SimpleFallecido } from "@/components";
-import { debounce } from "lodash";
-import { obtenerFallecidosPorSepultura } from "@/app/services/sepulturaService";
+import React, { useState, useEffect, useRef } from 'react';
+import Map, { MapLayerMouseEvent, Source, Layer } from 'react-map-gl';
+import "../../../../node_modules/mapbox-gl/dist/mapbox-gl.css"
+import { obtenerFallecidosPorSepultura } from '@/app/services/sepulturaService';
+import { FallecidoGrid, SimpleFallecido } from '@/components';
+//import mapboxgl from 'mapbox-gl';
 
-export default function Mapa() {
-  const map = useRef<maplibregl.Map | null>(null);
-  const [tooltipPos, setTooltipPos] = useState<{ x: number; y: number } | null>(null);
-  const [hoverFeature, setHoverFeature] = useState<any | null>(null);
-  const [selectedFeature, setSelectedFeature] = useState<any | null>(null);
-  const [selectedPos, setSelectedPos] = useState<{ x: number; y: number } | null>(null);
+
+//const MAPBOX_TOKEN = process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN;
+
+//mapboxgl.accessToken = MAPBOX_TOKEN || '';
+
+interface GraveFeatureProperties {
+  fid: number;
+  Layer: string;
+  [key: string]: any;
+}
+
+interface TooltipInfo {
+  properties: GraveFeatureProperties;
+  lngLat: [number, number];
+  calle?: string;
+  numero?: string;
+}
+
+export default function CemeteryMapPage() {
+  const mapRef = useRef<any>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  const [fidSelected, setFidSelected] = useState<number | null>(null);
+  const [viewState, setViewState] = useState({ latitude: 38.33419, longitude: -0.77642, zoom: 16 });
+  const [layoutData, setLayoutData] = useState<GeoJSON.FeatureCollection | null>(null);
+  const [caminosData, setCaminosData] = useState<GeoJSON.FeatureCollection | null>(null);
+  const [tooltipInfo, setTooltipInfo] = useState<TooltipInfo | null>(null);
+  const [fallecidosError, setFallecidosError] = useState<string | null>(null);
   const [fallecidos, setFallecidos] = useState<SimpleFallecido[]>([]);
   const [calle, setCalle] = useState('');
   const [numero, setNumero] = useState('');
-  const [fallecidosError, setFallecidosError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
+  const [tooltipPosition, setTooltipPosition] = useState({ x: 0, y: 0 });
 
-  // Cache para almacenar los fallecidos por sepultura
-  const fallecidosCache = useRef<Record<string, SimpleFallecido[]>>({});
-  const lastRequestId = useRef<number>(0);
-  const MAPTILER_API_KEY = "pz50rOVRHY7RT3hm73sF";
-
-  // Detectar si es móvil al montar el componente
   useEffect(() => {
-    const checkIfMobile = () => {
-      return window.matchMedia("(max-width: 768px)").matches || 
-             /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
-    };
-    setIsMobile(checkIfMobile());
+    fetch('/cementerio_geojson.geojson')
+      .then(res => res.json())
+      .then(data => setLayoutData(data))
+      .catch(console.error);
   }, []);
 
-  // Función para obtener fallecidos con debounce y caché
-  const fetchFallecidosDebounced = useRef(
-    debounce(async (calle: string, numero: string) => {
-      const cacheKey = `${calle}-${numero}`;
-      
-      if (fallecidosCache.current[cacheKey]) {
-        setFallecidos(fallecidosCache.current[cacheKey]);
-        return;
-      }
-
-      const requestId = ++lastRequestId.current;
-      setLoading(true);
-      
-      try {
-        const data = await obtenerFallecidosPorSepultura(calle, numero);
-        
-        if (requestId === lastRequestId.current) {
-          setFallecidos(data);
-          setFallecidosError(null);
-          fallecidosCache.current[cacheKey] = data;
-        }
-      } catch (error) {
-        if (requestId === lastRequestId.current) {
-          setFallecidos([]);
-          setFallecidosError(error instanceof Error ? error.message : 'Error desconocido');
-        }
-      } finally {
-        if (requestId === lastRequestId.current) {
-          setLoading(false);
-        }
-      }
-    }, 300)
-  ).current;
-
   useEffect(() => {
-    return () => {
-      fetchFallecidosDebounced.cancel();
+  fetch('/caminos_geojson.geojson')
+    .then(res => res.json())
+    .then(data => setCaminosData(data))
+    .catch(console.error);
+}, []);
+
+  // Actualiza la posición del tooltip cuando se mueve el mapa
+  useEffect(() => {
+    if (!mapRef.current || !tooltipInfo) return;
+
+    const updateTooltipPosition = () => {
+      const map = mapRef.current.getMap();
+      const pixel = map.project(tooltipInfo.lngLat);
+      setTooltipPosition({ x: pixel.x, y: pixel.y });
     };
-  }, [fetchFallecidosDebounced]);
 
-  useEffect(() => {
-    if (!map.current) {
-      const mapInstance = new maplibregl.Map({
-        container: "map",
-        style: `https://api.maptiler.com/maps/streets/style.json?key=${MAPTILER_API_KEY}`,
-        center: [-0.776180, 38.335971],
-        zoom: 17,
-      });
-      map.current = mapInstance;
+    updateTooltipPosition();
+  }, [viewState, tooltipInfo]);
 
-      mapInstance.on("load", async () => {
-        try {
-          const [sepulturasData, caminosData] = await Promise.all([
-            fetch("/cementerio_geojson.geojson").then(res => res.json()),
-            fetch("/caminos_geojson.geojson").then(res => res.json()),
-          ]);
-
-          mapInstance.addSource("sepulturas", { type: "geojson", data: sepulturasData });
-          mapInstance.addSource("caminos", { type: "geojson", data: caminosData });
-
-          mapInstance.addLayer({
-            id: "sepulturas-layer",
-            type: "fill",
-            source: "sepulturas",
-            paint: {
-              "fill-color": "#888888",
-              "fill-opacity": 0.4,
-              "fill-outline-color": "#444444",
-            },
-          });
-
-          mapInstance.addLayer({
-            id: "sepulturas-selected",
-            type: "fill",
-            source: "sepulturas",
-            paint: {
-              "fill-color": "#ff7f50",
-              "fill-opacity": 0.7,
-            },
-            filter: ["==", ["get", "fid"], ""],
-          });
-
-          mapInstance.addLayer({
-            id: "caminos-layer",
-            type: "line",
-            source: "caminos",
-            paint: {
-              "line-color": "#555555",
-              "line-width": 2,
-            },
-          });
-
-          // Comportamiento diferente para móvil y desktop
-          if (!isMobile) {
-            // Desktop: comportamiento con hover
-            map.current!.on("mousemove", "sepulturas-layer", (e) => {
-              if (selectedFeature) return;
-              if (e.features && e.features.length > 0) {
-                const feature = e.features[0];
-                setCalle(feature.properties.calle || '');
-                setNumero(feature.properties.numero || '');
-                
-                if (feature.properties.calle && feature.properties.numero) {
-                  fetchFallecidosDebounced(feature.properties.calle, feature.properties.numero);
-                } else {
-                  setFallecidos([]);
-                }
-
-                setHoverFeature(feature);
-                setTooltipPos({ x: e.point.x, y: e.point.y });
-              }
-            });
-
-            map.current!.on("mouseleave", "sepulturas-layer", () => {
-              if (selectedFeature) return;
-              setHoverFeature(null);
-              setTooltipPos(null);
-            });
-          }
-
-          // Comportamiento común para click/touch
-          map.current!.on("click", "sepulturas-layer", (e) => {
-            if (!map.current) return;
-            
-            if (e.features && e.features.length > 0) {
-              const feature = e.features[0];
-              
-              // En móvil, mostramos directamente la información al tocar
-              if (isMobile) {
-                setCalle(feature.properties.calle || '');
-                setNumero(feature.properties.numero || '');
-                
-                if (feature.properties.calle && feature.properties.numero) {
-                  fetchFallecidosDebounced(feature.properties.calle, feature.properties.numero);
-                } else {
-                  setFallecidos([]);
-                }
-              }
-
-              setSelectedFeature(feature);
-              setSelectedPos({ x: e.point.x, y: e.point.y });
-              setHoverFeature(null);
-              setTooltipPos(null);
-              map.current.setFilter("sepulturas-selected", ["==", ["get", "fid"], feature.properties.fid]);
-            }
-          });
-
-          // Click fuera de las sepulturas
-          map.current!.on("click", (e) => {
-            if (!map.current) return;
-            const features = map.current.queryRenderedFeatures(e.point, { layers: ["sepulturas-layer"] });
-            
-            if (features.length === 0) {
-              setSelectedFeature(null);
-              setSelectedPos(null);
-              setHoverFeature(null);
-              setTooltipPos(null);
-              map.current.setFilter("sepulturas-selected", ["==", ["get", "fid"], ""]);
-            }
-          });
-
-        } catch (error) {
-          console.error("Error al cargar los archivos GeoJSON:", error);
-        }
-      });
+  const handleMapClick = async (event: MapLayerMouseEvent) => {
+    if (!event.features || event.features.length === 0) {
+      setTooltipInfo(null);
+      return;
     }
-  }, [fetchFallecidosDebounced, isMobile, selectedFeature]);
+
+    const feature = event.features[0];
+    if (feature && feature.layer?.id === 'cemetery-layer') {
+      const properties = feature.properties as GraveFeatureProperties;
+      //Guardamos el FID seleccionado
+      setFidSelected(properties.fid);
+      const nuevaCalle = properties.calle || '';
+      const nuevoNumero = properties.numero || '';
+
+      setTooltipInfo({
+        properties,
+        lngLat: [event.lngLat.lng, event.lngLat.lat],
+        calle: nuevaCalle,
+        numero: nuevoNumero,
+      });
+
+      setCalle(nuevaCalle);
+      setNumero(nuevoNumero);
+
+      setFallecidos([]);
+      try {
+        const data = await obtenerFallecidosPorSepultura(nuevaCalle, nuevoNumero);
+        setFallecidos(data);
+        setFallecidosError(null);
+      } catch (error) {
+        setFallecidos([]);
+        setFallecidosError(error instanceof Error ? error.message : 'Error desconocido');
+      }
+    } else {
+      setTooltipInfo(null);
+    }
+  };
+
+  if (!layoutData) return <div>Cargando plano del cementerio...</div>;
 
   function handleToggleFavorite(id: number, newFavorite: boolean): void {
     throw new Error('Function not implemented.');
   }
 
   return (
-    <div style={{ position: "relative", height: "100vh" }}>
-      <div id="map" style={{ width: "100%", height: "100%" }}></div>
+    <div style={{ position: 'relative', width: '100%', height: '100vh' }}>
+      <Map
+        ref={mapRef}
+        {...viewState}
+        //mapLib={mapboxgl}
+        onMove={(evt) => setViewState(evt.viewState)}
+        onClick={handleMapClick}
+        mapStyle="mapbox://styles/mapbox/streets-v12"
+        //mapStyle="https://demotiles.maplibre.org/style.json"
 
-      {/* Tooltip hover (solo en desktop) */}
-      {!isMobile && !selectedFeature && hoverFeature && tooltipPos && (
-        <div
+        //mapboxAccessToken="pk.eyJ1IjoiZ2lsc29uYmJzIiwiYSI6ImNtYzZqbzZiZDBweTYyanFzN2poYjhsdXoifQ._NdTz5queZYMzA-YTLexeA"
+        mapboxAccessToken={process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN}
+        interactiveLayerIds={['cemetery-layer']}
+        style={{ width: '100%', height: '100%' }}
+      >
+        <Source id="cemetery-data" type="geojson" data={layoutData}>
+          <Layer
+            id="cemetery-layer"
+            type="fill"
+
+            paint={{
+    'fill-color': [
+      'case',
+      ['==', ['get', 'fid'], fidSelected || -1],
+      '#ff5252',  // Color seleccionado
+      '#e0e0e0'   // Color normal
+    ],
+    'fill-opacity': [
+      'case',
+      ['==', ['get', 'fid'], fidSelected || -1],
+      0.8,  // Opacidad seleccionada
+      0.5   // Opacidad normal
+    ],
+    'fill-outline-color': [
+      'case',
+      ['==', ['get', 'fid'], fidSelected || -1],
+      '#ff0000', // Borde seleccionado
+      '#bdbdbd'  // Borde normal
+    ],
+    /* 'fill-outline-width': [
+      'case',
+      ['==', ['get', 'fid'], selectedFid || -1],
+      2,  // Borde grueso seleccionado
+      1   // Borde fino normal
+    ] */
+  }}
+            /* paint={{
+      // CONDICIÓN PRINCIPAL
+      'fill-color': [
+        'case',
+        ['==', ['get', 'fid'], tooltipInfo?.properties?.fid || -1], // Condición
+        '#ff5252',  // Color sepultura seleccionada (rojo claro)
+        '#e0e0e0'   // Color sepulturas normales (gris claro)
+      ],
+      'fill-opacity': [
+        'case',
+        ['==', ['get', 'fid'], tooltipInfo?.properties?.fid || -1],
+        0.8,  // Opacidad alta para seleccionada
+        0.5   // Opacidad media para las demás
+      ],
+      'fill-outline-color': [
+        'case',
+        ['==', ['get', 'fid'], tooltipInfo?.properties?.fid || -1],
+        '#ff0000', // Borde rojo para seleccionada
+        '#bdbdbd'  // Borde gris para las demás
+      ]
+    }} */
+          />
+        </Source>
+
+        {/* {caminosData && ( */}
+  <Source id="caminos-data" type="geojson" data={caminosData}>
+    <Layer
+      id="caminos-layer"
+      type="line"
+      paint={{
+        'line-color': '#555',
+        'line-width': 2.5,
+        'line-opacity': 0.8
+      }}
+    />
+  </Source>
+{/* )} */}
+      </Map>
+
+      {tooltipInfo && (
+        <div 
+          ref={tooltipRef}
           style={{
-            position: "absolute",
-            pointerEvents: "none",
-            left: tooltipPos.x + 10,
-            top: tooltipPos.y + 10,
-            backgroundColor: "white",
-            padding: "6px 10px",
-            borderRadius: 6,
-            boxShadow: "0 0 5px rgba(0,0,0,0.3)",
-            fontSize: 12,
-            maxWidth: 200,
+            position: 'absolute',
+            left: `${tooltipPosition.x}px`,
+            top: `${tooltipPosition.y}px`,
+            transform: 'translate(-50%, -100%)',
+            background: 'white',
+            padding: '16px',
+            borderRadius: '8px',
+            boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+            width: '280px',
             zIndex: 1000,
+            pointerEvents: 'auto',
+            maxHeight: '80vh',
+            overflowY: 'auto'
           }}
         >
-          <div>
-            <b>FID:</b> {hoverFeature.properties.fid}
-            <br />
-            {calle && <div><strong>Calle:</strong> {calle}</div>}
-            {numero && <div><strong>Número:</strong> {numero}</div>}
-            
-            {loading ? (
-              <div>Cargando...</div>
-            ) : fallecidosError ? (
-              <div>Error: {fallecidosError}</div>
-            ) : fallecidos.length > 0 ? (
-              <div style={{ marginBottom: '16px' }}>
-                <FallecidoGrid
-                  fallecidos={[fallecidos[0]]}
-                  onToggleFavorite={handleToggleFavorite}
-                  setFallecidos={setFallecidos}
-                />
-              </div>
-            ) : (
-              <div>No hay datos</div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Tooltip seleccionado (común para móvil y desktop) */}
-      {selectedFeature && selectedPos && (
-        <div
-          style={{
-            position: "absolute",
-            left: selectedPos.x + 10,
-            top: selectedPos.y + 10,
-            backgroundColor: "white",
-            padding: "8px 12px",
-            borderRadius: 8,
-            boxShadow: "0 0 7px rgba(0,0,0,0.4)",
-            maxWidth: isMobile ? "80%" : 250,
-            zIndex: 1100,
-          }}
-        >
-          <div>
-            <b>FID seleccionado:</b> {selectedFeature.properties.fid}
-            <br />
-            {calle && <div><strong>Calle:</strong> {calle}</div>}
-            {numero && <div><strong>Número:</strong> {numero}</div>}
-            
-            {loading ? (
-              <div>Cargando...</div>
-            ) : fallecidosError ? (
-              <div>Error: {fallecidosError}</div>
-            ) : fallecidos.length > 0 ? (
-              <div style={{ marginBottom: '16px' }}>
-                <FallecidoGrid
-                  fallecidos={[fallecidos[0]]}
-                  onToggleFavorite={handleToggleFavorite}
-                  setFallecidos={setFallecidos}
-                />
-              </div>
-            ) : (
-              <div>No hay datos</div>
-            )}
-          </div>
           <button
+            onClick={() => setTooltipInfo(null)}
             style={{
-              marginTop: 8,
-              cursor: "pointer",
-              padding: "4px 8px",
-              borderRadius: 4,
-              border: "1px solid #ccc",
-              background: "#f0f0f0",
-            }}
-            onClick={() => {
-              if (map.current) {
-                map.current.setFilter("sepulturas-selected", ["==", ["get", "fid"], ""]);
-              }
-              setSelectedFeature(null);
-              setSelectedPos(null);
+              position: 'absolute',
+              top: '8px',
+              right: '8px',
+              background: 'transparent',
+              border: 'none',
+              fontSize: '16px',
+              cursor: 'pointer',
+              color: '#666'
             }}
           >
-            Cerrar
+            ×
           </button>
+
+          <div style={{ marginBottom: '12px' }}>
+            <div><strong>FID:</strong> {tooltipInfo.properties.fid}</div>
+            <div><strong>Layer:</strong> {tooltipInfo.properties.Layer}</div>
+            <div><strong>Calle:</strong> {tooltipInfo.properties.calle}</div>
+            <div><strong>Numero:</strong> {tooltipInfo.properties.numero}</div>
+          </div>
+
+          {fallecidos.length > 0 && fallecidos[0] && (
+            <div style={{ marginBottom: '16px' }}>
+              <FallecidoGrid
+                fallecidos={[fallecidos[0]]}
+                onToggleFavorite={handleToggleFavorite}
+                setFallecidos={setFallecidos}
+              />
+            </div>
+          )}
+
+          <div style={{ marginTop: '12px' }}>
+            <div style={{ marginBottom: '12px' }}>
+              <label style={{ display: 'block', marginBottom: '6px', fontWeight: '600' }}>Calle:</label>
+              <input
+                type="text"
+                value={calle}
+                onChange={(e) => setCalle(e.target.value)}
+                style={{ 
+                  width: '100%', 
+                  padding: '8px 12px',
+                  border: '1px solid #ddd',
+                  borderRadius: '4px',
+                  fontSize: '14px'
+                }}
+                autoFocus
+              />
+            </div>
+            <div style={{ marginBottom: '16px' }}>
+              <label style={{ display: 'block', marginBottom: '6px', fontWeight: '600' }}>Número:</label>
+              <input
+                type="text"
+                value={numero}
+                onChange={(e) => setNumero(e.target.value)}
+                style={{ 
+                  width: '100%', 
+                  padding: '8px 12px',
+                  border: '1px solid #ddd',
+                  borderRadius: '4px',
+                  fontSize: '14px'
+                }}
+              />
+            </div>
+            <button
+              onClick={() => {
+                if (!tooltipInfo || !layoutData) return;
+                const updatedFeatures = layoutData.features.map(feature => {
+                  if (feature.properties!.fid === tooltipInfo.properties.fid) {
+                    feature.properties!.calle = calle;
+                    feature.properties!.numero = numero;
+                  }
+                  return feature;
+                });
+                setLayoutData({ ...layoutData, features: updatedFeatures });
+                setTooltipInfo(null);
+              }}
+              style={{
+                width: '100%',
+                padding: '10px',
+                background: '#007AFF',
+                color: 'white',
+                border: 'none',
+                borderRadius: '4px',
+                cursor: 'pointer',
+                fontWeight: '600',
+                fontSize: '14px',
+                transition: 'background 0.2s'
+              }}
+              onMouseOver={(e) => e.currentTarget.style.background = '#0066CC'}
+              onMouseOut={(e) => e.currentTarget.style.background = '#007AFF'}
+            >
+              Guardar cambios
+            </button>
+          </div>
         </div>
       )}
+
+      <button
+        onClick={() => {
+          const blob = new Blob([JSON.stringify(layoutData, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'cementerio_enriquecido.geojson';
+          a.click();
+          URL.revokeObjectURL(url);
+        }}
+        style={{
+          position: 'absolute',
+          top: '20px',
+          right: '20px',
+          zIndex: 1001,
+          padding: '10px 16px',
+          backgroundColor: '#28a745',
+          color: 'white',
+          border: 'none',
+          borderRadius: '6px',
+          cursor: 'pointer',
+          fontWeight: '600',
+          fontSize: '14px',
+          boxShadow: '0 2px 8px rgba(0,0,0,0.2)'
+        }}
+      >
+        Descargar GeoJSON
+      </button>
     </div>
   );
 }

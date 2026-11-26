@@ -58,7 +58,7 @@ export const FallecidoCard = ({ fallecidos, onToggleFavorite, onDelete, allowDel
   onClick={() => onDelete(fallecidos.id)} 
   disabled={!allowDelete}
   className={`bg-red-500 text-white px-2 py-1 rounded ${
-    !allowDelete ? 'opacity-50 cursor-not-allowed' : 'hover:bg-red-600'
+    !allowDelete ? 'opacity-50 cursor-not-allowed' : 'hover:bg-red-900'
   }`}
 >
   🗑 Eliminar
